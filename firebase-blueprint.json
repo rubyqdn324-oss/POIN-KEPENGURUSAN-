@@ -1,0 +1,454 @@
+{
+  "entities": {
+    "Member": {
+      "title": "Member",
+      "description": "Anggota organisasi OSIS atau MPK pada buku induk bersama beserta modal 100 poin dan status peringatan tahunan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID Google admin yang pertama kali membuat data anggota."
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Nama lengkap anggota."
+        },
+        "organisasi": {
+          "type": "string",
+          "enum": ["OSIS", "MPK"],
+          "description": "Nama organisasi siswa."
+        },
+        "jabatan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Jabatan atau divisi anggota."
+        },
+        "kelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Kelas anggota (misal XI IPA 2 atau -)."
+        },
+        "periode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[0-9/\\- ]+$",
+          "description": "Tahun masa kepengurusan (misal 2026/2027)."
+        },
+        "poinAwal": {
+          "type": "integer",
+          "description": "Modal poin awal selama 1 tahun kepengurusan (100)."
+        },
+        "totalPotongan": {
+          "type": "integer",
+          "description": "Akumulasi pengurangan poin dari semua pelanggaran."
+        },
+        "sisaPoin": {
+          "type": "integer",
+          "description": "Sisa poin saat ini (0 sampai 100)."
+        },
+        "jumlahPelanggaran": {
+          "type": "integer",
+          "description": "Total jumlah catatan pelanggaran aktif."
+        },
+        "statusWarning": {
+          "type": "string",
+          "enum": ["Aman", "Kuning", "Merah", "Hitam"],
+          "description": "Status peringatan otomatis berdasarkan sisa poin."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Penanda arsip (soft delete) opsional."
+        },
+        "lastProofId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referensi dokumen bukti PIN aksi sensitif sekali pakai."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan data (serverTimestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan terakhir (serverTimestamp)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "nama",
+        "organisasi",
+        "jabatan",
+        "kelas",
+        "periode",
+        "poinAwal",
+        "totalPotongan",
+        "sisaPoin",
+        "jumlahPelanggaran",
+        "statusWarning",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Violation": {
+      "title": "Violation",
+      "description": "Catatan pelanggaran anggota OSIS atau MPK. Hanya dapat dibaca akun Google terdaftar sesuai cakupan organisasi dan ditulis oleh admin BPH/3A atau Admin Utama.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID Google admin pencatat pelanggaran."
+        },
+        "memberId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID dokumen anggota pada koleksi members."
+        },
+        "memberNama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Salinan nama anggota saat pelanggaran dicatat."
+        },
+        "organisasi": {
+          "type": "string",
+          "enum": ["OSIS", "MPK"],
+          "description": "Organisasi anggota saat pelanggaran dicatat."
+        },
+        "kelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Kelas anggota saat pelanggaran dicatat."
+        },
+        "periode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[0-9/\\- ]+$",
+          "description": "Periode kepengurusan pelanggaran."
+        },
+        "tanggal": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Tanggal kejadian format YYYY-MM-DD."
+        },
+        "kategori": {
+          "type": "string",
+          "enum": ["Ringan", "Sedang", "Berat", "Sangat Berat"],
+          "description": "Kategori pelanggaran sesuai bobot pengurangan."
+        },
+        "poinMinus": {
+          "type": "integer",
+          "enum": [4, 8, 12, 24],
+          "description": "Nilai pengurangan poin yang sesuai kategori."
+        },
+        "deskripsi": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300,
+          "description": "Deskripsi pelanggaran yang terjadi."
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Keterangan atau bukti tambahan opsional."
+        },
+        "dicatatOleh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Identitas admin Google yang menginput pelanggaran."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Penanda arsip (soft delete) opsional."
+        },
+        "lastProofId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referensi dokumen bukti PIN aksi sensitif sekali pakai."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pencatatan server (serverTimestamp)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "memberId",
+        "memberNama",
+        "organisasi",
+        "kelas",
+        "periode",
+        "tanggal",
+        "kategori",
+        "poinMinus",
+        "deskripsi",
+        "dicatatOleh",
+        "createdAt"
+      ]
+    },
+    "AdminEmail": {
+      "title": "AdminEmail",
+      "description": "Email Google BPH atau 3A yang diberi wewenang admin oleh Admin Utama (rubyqdn324@gmail.com).",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Alamat email Google admin (huruf kecil)."
+        },
+        "divisi": {
+          "type": "string",
+          "enum": ["BPH", "3A"],
+          "description": "Divisi admin resmi."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Nama atau jabatan admin opsional."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "Email Admin Utama yang menambahkan akses."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu penambahan admin (serverTimestamp)."
+        }
+      },
+      "required": ["email", "divisi", "addedBy", "createdAt"]
+    },
+    "AllowedViewer": {
+      "title": "AllowedViewer",
+      "description": "Daftar email Google anggota OSIS/MPK yang diizinkan membuka Mode Lihat sesuai organisasi dan divisi.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Alamat email Google viewer (huruf kecil)."
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Nama pemilik akun email."
+        },
+        "organisasi": {
+          "type": "string",
+          "enum": ["OSIS", "MPK"],
+          "description": "Organisasi pemilik akun."
+        },
+        "divisi": {
+          "type": "string",
+          "enum": ["BPH", "3A", "Umum"],
+          "description": "Divisi viewer (MPK BPH & 3A dapat melihat OSIS dan MPK)."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "Email Admin Utama yang mendaftarkan viewer."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pendaftaran viewer (serverTimestamp)."
+        }
+      },
+      "required": ["email", "nama", "organisasi", "divisi", "addedBy", "createdAt"]
+    },
+    "SystemStatus": {
+      "title": "SystemStatus",
+      "description": "Status mode kunci darurat dan penanda aktif tidaknya PIN aksi sensitif (tanpa membocorkan hash PIN).",
+      "type": "object",
+      "properties": {
+        "isLocked": {
+          "type": "boolean",
+          "description": "Jika true, seluruh perubahan data oleh admin biasa diblokir oleh Firestore rules."
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Alasan penguncian darurat opsional."
+        },
+        "dangerPinEnabled": {
+          "type": "boolean",
+          "description": "Penanda non-rahasia apakah PIN aksi sensitif sedang aktif."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["isLocked", "dangerPinEnabled", "updatedBy", "updatedAt"]
+    },
+    "DangerPinConfig": {
+      "title": "DangerPinConfig",
+      "description": "Hash SHA-256 PIN konfirmasi untuk aksi hapus/arsip dan reset poin (khusus Admin Utama).",
+      "type": "object",
+      "properties": {
+        "codeHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["codeHash", "updatedBy", "updatedAt"]
+    },
+    "DangerProof": {
+      "title": "DangerProof",
+      "description": "Dokumen bukti verifikasi PIN aksi sensitif sekali pakai (write-only, tidak dapat dibaca siapa pun).",
+      "type": "object",
+      "properties": {
+        "proof": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["proof", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Log riwayat aktivitas admin yang bersifat append-only (tidak bisa diedit/dihapus) dan hanya bisa dibaca Admin Utama.",
+      "type": "object",
+      "properties": {
+        "actorEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "Email Google pelaku aksi."
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["admin", "super_admin"],
+          "description": "Peran pelaku saat aksi dilakukan."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "member_create",
+            "member_update",
+            "member_archive",
+            "member_delete",
+            "member_reset",
+            "member_import",
+            "violation_create",
+            "violation_update",
+            "violation_archive",
+            "violation_delete",
+            "admin_add",
+            "admin_remove",
+            "viewer_add",
+            "viewer_import",
+            "viewer_remove",
+            "system_lock_toggle",
+            "pin_update",
+            "pin_disable"
+          ],
+          "description": "Jenis aksi yang dilakukan."
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["member", "violation", "admin", "viewer", "security"],
+          "description": "Jenis entitas sasaran."
+        },
+        "targetLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Nama atau pengenal ringkas entitas sasaran."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Ringkasan singkat perubahan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pencatatan server (serverTimestamp)."
+        }
+      },
+      "required": ["actorEmail", "actorRole", "action", "targetType", "targetLabel", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Buku induk anggota OSIS/MPK. Baca khusus email terdaftar sesuai cakupan organisasi, tulis khusus admin."
+    },
+    "/violations/{violationId}": {
+      "schema": { "$ref": "#/entities/Violation" },
+      "description": "Riwayat pelanggaran. Baca khusus email terdaftar sesuai cakupan organisasi, tulis atomik khusus admin."
+    },
+    "/adminEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminEmail" },
+      "description": "Daftar email Google admin BPH & 3A. Hanya pemilik email bisa get, hanya Admin Utama bisa list/tulis."
+    },
+    "/allowedViewers/{emailId}": {
+      "schema": { "$ref": "#/entities/AllowedViewer" },
+      "description": "Daftar email Google viewer OSIS/MPK. Hanya pemilik email bisa get, hanya Admin Utama bisa list/tulis."
+    },
+    "/securityConfig/systemStatus": {
+      "schema": { "$ref": "#/entities/SystemStatus" },
+      "description": "Status kunci darurat dan flag PIN aktif. Dibaca admin, diubah hanya oleh Admin Utama."
+    },
+    "/securityConfig/dangerActionPin": {
+      "schema": { "$ref": "#/entities/DangerPinConfig" },
+      "description": "Hash SHA-256 PIN aksi sensitif. Hanya Admin Utama yang dapat membaca atau menulis."
+    },
+    "/dangerProofs/{proofId}": {
+      "schema": { "$ref": "#/entities/DangerProof" },
+      "description": "Bukti tulis PIN aksi sensitif (write-only untuk admin, tidak dapat dibaca siapa pun)."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Log aktivitas admin append-only. Hanya dapat dibaca oleh Admin Utama."
+    }
+  }
+}

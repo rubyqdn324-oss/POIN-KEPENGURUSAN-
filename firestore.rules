@@ -1,0 +1,510 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Helpers
+    // ---------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 120
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidHexSha256(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]+$');
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && userEmailLower() == 'rubyqdn324@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdmin()
+        || (
+          isVerifiedUser()
+          && exists(/databases/$(database)/documents/adminEmails/$(userEmailLower()))
+        );
+    }
+
+    function isRegisteredViewer() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/allowedViewers/$(userEmailLower()));
+    }
+
+    function viewerData() {
+      return get(/databases/$(database)/documents/allowedViewers/$(userEmailLower())).data;
+    }
+
+    function canReadOrg(org) {
+      return isAdmin()
+        || (
+          isRegisteredViewer()
+          && (
+            (viewerData().organisasi == 'MPK' && viewerData().divisi in ['BPH', '3A'])
+            || viewerData().organisasi == org
+          )
+        );
+    }
+
+    function isSystemLocked() {
+      return exists(/databases/$(database)/documents/securityConfig/systemStatus)
+        && get(/databases/$(database)/documents/securityConfig/systemStatus).data.isLocked == true;
+    }
+
+    function canAdminMutate() {
+      return isSuperAdmin() || (isAdmin() && !isSystemLocked());
+    }
+
+    function hasDangerPinConfigured() {
+      return exists(/databases/$(database)/documents/securityConfig/dangerActionPin);
+    }
+
+    function matchesDangerPinHash(rawProof) {
+      return rawProof is string
+        && rawProof.size() >= 4
+        && rawProof.size() <= 64
+        && hasDangerPinConfigured()
+        && hashing.sha256(rawProof.toUtf8()).toHexString().lower()
+          == get(/databases/$(database)/documents/securityConfig/dangerActionPin).data.codeHash;
+    }
+
+    function isValidDangerProof(data) {
+      return ('lastProofId' in data)
+        && isValidId(data.lastProofId)
+        && existsAfter(/databases/$(database)/documents/dangerProofs/$(data.lastProofId))
+        && getAfter(/databases/$(database)/documents/dangerProofs/$(data.lastProofId)).data.createdAt == request.time
+        && matchesDangerPinHash(getAfter(/databases/$(database)/documents/dangerProofs/$(data.lastProofId)).data.proof);
+    }
+
+    function passesDangerPinGuard(data) {
+      return isSuperAdmin() || !hasDangerPinConfigured() || isValidDangerProof(data);
+    }
+
+    function isValidOrganisasi(org) {
+      return org is string && org in ['OSIS', 'MPK'];
+    }
+
+    function isValidAdminDivisi(divisi) {
+      return divisi is string && divisi in ['BPH', '3A'];
+    }
+
+    function isValidViewerDivisi(divisi) {
+      return divisi is string && divisi in ['BPH', '3A', 'Umum'];
+    }
+
+    function isValidPeriode(periode) {
+      return periode is string
+        && periode.size() >= 4
+        && periode.size() <= 20
+        && periode.matches('^[0-9/\\- ]+$');
+    }
+
+    function expectedSisaPoin(totalPotongan) {
+      return (100 - totalPotongan > 0) ? (100 - totalPotongan) : 0;
+    }
+
+    function matchesWarningStatus(sisaPoin, status) {
+      return (sisaPoin >= 80 && status == 'Aman')
+        || (sisaPoin >= 60 && sisaPoin < 80 && status == 'Kuning')
+        || (sisaPoin >= 40 && sisaPoin < 60 && status == 'Merah')
+        || (sisaPoin < 40 && status == 'Hitam');
+    }
+
+    function isValidCategoryPoints(kategori, poinMinus) {
+      return (kategori == 'Ringan' && poinMinus == 4)
+        || (kategori == 'Sedang' && poinMinus == 8)
+        || (kategori == 'Berat' && poinMinus == 12)
+        || (kategori == 'Sangat Berat' && poinMinus == 24);
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprint: Member
+    // ---------------------------------------------------------
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nama', 'organisasi', 'jabatan', 'kelas', 'periode',
+          'poinAwal', 'totalPotongan', 'sisaPoin', 'jumlahPelanggaran',
+          'statusWarning', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nama', 'organisasi', 'jabatan', 'kelas', 'periode',
+          'poinAwal', 'totalPotongan', 'sisaPoin', 'jumlahPelanggaran',
+          'statusWarning', 'archived', 'lastProofId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
+        && isValidOrganisasi(data.organisasi)
+        && data.jabatan is string && data.jabatan.size() >= 1 && data.jabatan.size() <= 80
+        && data.kelas is string && data.kelas.size() >= 1 && data.kelas.size() <= 30
+        && isValidPeriode(data.periode)
+        && data.poinAwal is int && data.poinAwal == 100
+        && data.totalPotongan is int && data.totalPotongan >= 0 && data.totalPotongan <= 10000
+        && data.sisaPoin is int && data.sisaPoin >= 0 && data.sisaPoin <= 100
+        && data.sisaPoin == expectedSisaPoin(data.totalPotongan)
+        && data.jumlahPelanggaran is int && data.jumlahPelanggaran >= 0 && data.jumlahPelanggaran <= 1000
+        && data.statusWarning is string
+        && matchesWarningStatus(data.sisaPoin, data.statusWarning)
+        && (!('archived' in data) || data.archived is bool)
+        && (!('lastProofId' in data) || isValidId(data.lastProofId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprint: Violation
+    // ---------------------------------------------------------
+    function isValidViolation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'memberId', 'memberNama', 'organisasi', 'kelas', 'periode',
+          'tanggal', 'kategori', 'poinMinus', 'deskripsi', 'dicatatOleh', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'memberId', 'memberNama', 'organisasi', 'kelas', 'periode',
+          'tanggal', 'kategori', 'poinMinus', 'deskripsi', 'catatan', 'dicatatOleh',
+          'archived', 'lastProofId', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.memberId)
+        && data.memberNama is string && data.memberNama.size() >= 1 && data.memberNama.size() <= 100
+        && isValidOrganisasi(data.organisasi)
+        && data.kelas is string && data.kelas.size() >= 1 && data.kelas.size() <= 30
+        && isValidPeriode(data.periode)
+        && data.tanggal is string && data.tanggal.size() == 10 && data.tanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.kategori is string
+        && data.poinMinus is int
+        && isValidCategoryPoints(data.kategori, data.poinMinus)
+        && data.deskripsi is string && data.deskripsi.size() >= 3 && data.deskripsi.size() <= 300
+        && (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 300))
+        && data.dicatatOleh is string && data.dicatatOleh.size() >= 1 && data.dicatatOleh.size() <= 100
+        && (!('archived' in data) || data.archived is bool)
+        && (!('lastProofId' in data) || isValidId(data.lastProofId))
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints: Access & Security Collections
+    // ---------------------------------------------------------
+    function isValidAdminEmail(data) {
+      return data.keys().hasAll(['email', 'divisi', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'divisi', 'label', 'addedBy', 'createdAt'])
+        && isValidEmail(data.email)
+        && isValidAdminDivisi(data.divisi)
+        && (!('label' in data) || (data.label is string && data.label.size() <= 80))
+        && isValidEmail(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAllowedViewer(data) {
+      return data.keys().hasAll(['email', 'nama', 'organisasi', 'divisi', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'nama', 'organisasi', 'divisi', 'addedBy', 'createdAt'])
+        && isValidEmail(data.email)
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
+        && isValidOrganisasi(data.organisasi)
+        && isValidViewerDivisi(data.divisi)
+        && isValidEmail(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemStatus(data) {
+      return data.keys().hasAll(['isLocked', 'dangerPinEnabled', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['isLocked', 'reason', 'dangerPinEnabled', 'updatedBy', 'updatedAt'])
+        && data.isLocked is bool
+        && data.dangerPinEnabled is bool
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 200))
+        && isValidEmail(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDangerPinConfig(data) {
+      return data.keys().hasAll(['codeHash', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['codeHash', 'updatedBy', 'updatedAt'])
+        && isValidHexSha256(data.codeHash)
+        && isValidEmail(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditAction(action) {
+      return action is string && action in [
+        'member_create',
+        'member_update',
+        'member_archive',
+        'member_delete',
+        'member_reset',
+        'member_import',
+        'violation_create',
+        'violation_update',
+        'violation_archive',
+        'violation_delete',
+        'admin_add',
+        'admin_remove',
+        'viewer_add',
+        'viewer_import',
+        'viewer_remove',
+        'system_lock_toggle',
+        'pin_update',
+        'pin_disable'
+      ];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorEmail', 'actorRole', 'action', 'targetType',
+          'targetLabel', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorEmail', 'actorRole', 'action', 'targetType',
+          'targetLabel', 'summary', 'createdAt'
+        ])
+        && isValidEmail(data.actorEmail)
+        && data.actorRole in ['admin', 'super_admin']
+        && isValidAuditAction(data.action)
+        && data.targetType in ['member', 'violation', 'admin', 'viewer', 'security']
+        && data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 140
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /securityConfig/{configId}
+    // ---------------------------------------------------------
+    match /securityConfig/{configId} {
+      allow get: if (configId == 'systemStatus' && isAdmin())
+        || (configId == 'dangerActionPin' && isSuperAdmin());
+      allow list: if false;
+
+      allow create, update: if isSuperAdmin()
+        && (
+          (
+            configId == 'systemStatus'
+            && isValidSystemStatus(incoming())
+            && incoming().updatedBy == userEmailLower()
+            && incoming().updatedAt == request.time
+          )
+          || (
+            configId == 'dangerActionPin'
+            && isValidDangerPinConfig(incoming())
+            && incoming().updatedBy == userEmailLower()
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if isSuperAdmin() && configId == 'dangerActionPin';
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /dangerProofs/{proofId}
+    // Write-only proofs for destructive actions by regular admins.
+    // ---------------------------------------------------------
+    match /dangerProofs/{proofId} {
+      allow get, list, update, delete: if false;
+      allow create: if isAdmin()
+        && isValidId(proofId)
+        && incoming().keys().hasAll(['proof', 'createdAt'])
+        && incoming().keys().hasOnly(['proof', 'createdAt'])
+        && incoming().createdAt == request.time
+        && matchesDangerPinHash(incoming().proof);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /adminEmails/{emailId}
+    // ---------------------------------------------------------
+    match /adminEmails/{emailId} {
+      allow get: if isVerifiedUser()
+        && isValidEmail(emailId)
+        && (isSuperAdmin() || userEmailLower() == emailId);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && isValidEmail(emailId)
+        && isValidAdminEmail(incoming())
+        && incoming().email == emailId
+        && incoming().email != 'rubyqdn324@gmail.com'
+        && incoming().addedBy == userEmailLower()
+        && incoming().createdAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidEmail(emailId)
+        && isValidAdminEmail(incoming())
+        && incoming().email == existing().email
+        && incoming().addedBy == existing().addedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'divisi']);
+
+      allow delete: if isSuperAdmin() && isValidEmail(emailId);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /allowedViewers/{emailId}
+    // ---------------------------------------------------------
+    match /allowedViewers/{emailId} {
+      allow get: if isVerifiedUser()
+        && isValidEmail(emailId)
+        && (isSuperAdmin() || userEmailLower() == emailId);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && isValidEmail(emailId)
+        && isValidAllowedViewer(incoming())
+        && incoming().email == emailId
+        && incoming().email != 'rubyqdn324@gmail.com'
+        && incoming().addedBy == userEmailLower()
+        && incoming().createdAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidEmail(emailId)
+        && isValidAllowedViewer(incoming())
+        && incoming().email == existing().email
+        && incoming().addedBy == existing().addedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'organisasi', 'divisi']);
+
+      allow delete: if isSuperAdmin() && isValidEmail(emailId);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /auditLogs/{logId}
+    // Append-only immutable trail, readable only by Super Admin.
+    // ---------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get, list: if isSuperAdmin();
+      allow update, delete: if false;
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actorEmail == userEmailLower()
+        && incoming().actorRole == (isSuperAdmin() ? 'super_admin' : 'admin')
+        && incoming().createdAt == request.time;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /members/{memberId}
+    // Zero-trust: verified registered Google users only, org-scoped for viewers.
+    // ---------------------------------------------------------
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && canReadOrg(existing().organisasi);
+      allow list: if canReadOrg(resource.data.organisasi);
+
+      allow create: if isValidId(memberId)
+        && canAdminMutate()
+        && isValidMember(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().totalPotongan == 0
+        && incoming().sisaPoin == 100
+        && incoming().jumlahPelanggaran == 0
+        && incoming().statusWarning == 'Aman'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(memberId)
+        && canAdminMutate()
+        && isValidMember(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().poinAwal == existing().poinAwal
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Edit biodata anggota
+          incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'organisasi', 'jabatan', 'kelas', 'periode', 'updatedAt'])
+          // Action 2: Tambah poin potongan (no PIN) atau kurangi poin potongan (PIN required if configured)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalPotongan', 'sisaPoin', 'jumlahPelanggaran', 'statusWarning', 'lastProofId', 'updatedAt'])
+            && (
+              incoming().totalPotongan >= existing().totalPotongan
+              || passesDangerPinGuard(incoming())
+            )
+          )
+          // Action 3: Reset poin awal tahun kepengurusan (PIN required if configured)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalPotongan', 'sisaPoin', 'jumlahPelanggaran', 'statusWarning', 'periode', 'lastProofId', 'updatedAt'])
+            && incoming().totalPotongan == 0
+            && incoming().sisaPoin == 100
+            && incoming().jumlahPelanggaran == 0
+            && incoming().statusWarning == 'Aman'
+            && passesDangerPinGuard(incoming())
+          )
+          // Action 4: Soft delete / archive member (PIN required if configured)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'lastProofId', 'updatedAt'])
+            && incoming().archived == true
+            && passesDangerPinGuard(incoming())
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(memberId);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /violations/{violationId}
+    // Zero-trust: verified registered Google users only, org-scoped for viewers.
+    // ---------------------------------------------------------
+    match /violations/{violationId} {
+      allow get: if isValidId(violationId) && canReadOrg(existing().organisasi);
+      allow list: if canReadOrg(resource.data.organisasi);
+
+      allow create: if isValidId(violationId)
+        && canAdminMutate()
+        && isValidViolation(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/members/$(incoming().memberId))
+        && getAfter(/databases/$(database)/documents/members/$(incoming().memberId)).data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/members/$(incoming().memberId)).data.totalPotongan
+          == get(/databases/$(database)/documents/members/$(incoming().memberId)).data.totalPotongan + incoming().poinMinus
+        && getAfter(/databases/$(database)/documents/members/$(incoming().memberId)).data.jumlahPelanggaran
+          == get(/databases/$(database)/documents/members/$(incoming().memberId)).data.jumlahPelanggaran + 1;
+
+      allow update: if isValidId(violationId)
+        && canAdminMutate()
+        && isValidViolation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().memberId == existing().memberId
+        && incoming().kategori == existing().kategori
+        && incoming().poinMinus == existing().poinMinus
+        && incoming().createdAt == existing().createdAt
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['tanggal', 'deskripsi', 'catatan'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'lastProofId'])
+            && incoming().archived == true
+            && passesDangerPinGuard(incoming())
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(violationId);
+    }
+  }
+}

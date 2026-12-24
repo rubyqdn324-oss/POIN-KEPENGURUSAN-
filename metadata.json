@@ -1,0 +1,8 @@
+{
+  "name": "Poin OSIS \u0026 MPK",
+  "description": "Aplikasi pencatatan pelanggaran, pengurangan poin dari modal 100 poin, dan status peringatan anggota OSIS \u0026 MPK selama 1 tahun kepengurusan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
