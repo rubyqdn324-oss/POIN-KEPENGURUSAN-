@@ -103,6 +103,24 @@ const DEFAULT_SYSTEM_STATUS: SystemStatus = {
   updatedAt: null,
 };
 
+function describeGoogleSignInError(code: string): string {
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Domain "${window.location.hostname}" belum diizinkan di Firebase. Admin perlu menambahkannya di Firebase Console > Authentication > Settings > Authorized domains.`;
+    case 'auth/popup-blocked':
+      return 'Jendela pop-up diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Jendela login Google ditutup sebelum selesai. Silakan coba lagi.';
+    case 'auth/operation-not-allowed':
+      return 'Login Google belum diaktifkan di Firebase Console > Authentication > Sign-in method.';
+    case 'auth/network-request-failed':
+      return 'Koneksi ke server Google gagal. Periksa internet Anda lalu coba lagi.';
+    default:
+      return `Gagal masuk dengan Google${code ? ` (${code})` : ''}. Silakan coba lagi.`;
+  }
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [accessProfile, setAccessProfile] = useState<AccessProfile | null>(null);
@@ -398,8 +416,10 @@ export default function App() {
     setIsSigningIn(true);
     try {
       await signInWithGoogle();
-    } catch {
-      setAuthError('Gagal masuk dengan Google. Pastikan jendela pop-up diizinkan lalu coba lagi.');
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code ?? '';
+      console.error('Google sign-in failed:', code || error);
+      setAuthError(describeGoogleSignInError(code));
     } finally {
       setIsSigningIn(false);
     }
